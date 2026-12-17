@@ -29,3 +29,10 @@ module "asg" {
   app_sg_id          = module.security.web_sg_id
   target_group_arn   = module.alb.target_group_arn
 }
+module "rds" {
+  source = "../../modules/rds"
+
+  project_name  = var.project_name
+  db_subnet_ids = module.vpc.db_subnet_ids
+  db_sg_id      = module.security.db_sg_id
+}
