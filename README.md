@@ -8,7 +8,7 @@ A modular, three-tier AWS setup built entirely with Terraform. No AWS resources 
 flowchart TD
     U[Visitor] -->|HTTP 80| ALB[Application Load Balancer<br/>public subnets]
     ALB --> ASG[Auto Scaling Group<br/>nginx web servers, private subnets]
-    ASG -.->|not connected yet| DB[(RDS MySQL<br/>database subnets)]
+    ASG -->|MySQL 3306| DB[(RDS MySQL<br/>database subnets)]
     ASG -->|outbound only| NAT[NAT Gateway]
     NAT --> NET[Internet]
 ```
@@ -26,10 +26,20 @@ Region: `ap-south-1` (Mumbai), across two Availability Zones.
 | Module | What it creates |
 |---|---|
 | `vpc` | VPC (`10.0.0.0/16`), subnets, route tables and NAT gateway |
-| `security` | Security groups for the load balancer, web servers and database |
+| `security` | Security groups for the load balancer, web servers and database (MySQL allowed only from the web servers) |
 | `alb` | Application Load Balancer, target group and HTTP listener |
-| `asg` | Launch template (Amazon Linux 2023 with nginx) and Auto Scaling group (2 servers, maximum 4) |
+| `asg` | Launch template (Amazon Linux 2023 with nginx), IAM role to read the database secret, and Auto Scaling group (2 servers, maximum 4) with rolling instance refresh |
 | `rds` | Private, encrypted MySQL database with its password held in AWS Secrets Manager |
+
+## Database connection
+
+The web servers connect to the RDS database without any password in the code:
+
+1. RDS creates the master password and stores it in AWS Secrets Manager (`manage_master_user_password`).
+2. The web servers have an IAM role that can read only that one secret.
+3. At boot, each server reads the secret, tests the connection to MySQL and shows the result on its page.
+
+The security group allows port 3306 on the database only from the web server security group.
 
 ## Project structure
 
@@ -57,7 +67,7 @@ terraform plan
 terraform apply
 ```
 
-Get the load balancer address, wait a few minutes, then open it with `http://`:
+Get the load balancer address, wait about 5 minutes, then open it with `http://`. The page shows the server name and `database: CONNECTED`:
 
 ```bash
 aws elbv2 describe-load-balancers --names zero-touch-alb --region ap-south-1 --query "LoadBalancers[0].DNSName" --output text
@@ -83,7 +93,6 @@ This is a dev setup: destroying it deletes the database without a final snapshot
 
 ## Possible improvements
 
-- Connect the application to the database
 - Add HTTPS with AWS Certificate Manager
 - Add Auto Scaling policies
 - Store Terraform state remotely in S3 with locking
