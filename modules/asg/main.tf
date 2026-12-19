@@ -1,40 +1,41 @@
-data "aws_ssm_parameter" "al2023" {
-  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
+module "vpc" {
+  source = "../../modules/vpc"
+
+  project_name         = var.project_name
+  azs                  = ["ap-south-1a", "ap-south-1b"]
+  public_subnet_cidrs  = ["10.0.1.0/24", "10.0.2.0/24"]
+  private_subnet_cidrs = ["10.0.11.0/24", "10.0.12.0/24"]
+  db_subnet_cidrs      = ["10.0.21.0/24", "10.0.22.0/24"]
 }
+module "security" {
+  source = "../../modules/security"
 
-resource "aws_launch_template" "app" {
-  name_prefix            = "${var.project_name}-app-"
-  image_id               = data.aws_ssm_parameter.al2023.value
-  instance_type          = var.instance_type
-  vpc_security_group_ids = [var.app_sg_id]
-
-  user_data = base64encode(<<-EOF
-    #!/bin/bash
-    dnf install -y nginx
-    echo "Hello from $(hostname)" > /usr/share/nginx/html/index.html
-    systemctl enable --now nginx
-  EOF
-  )
+  project_name = var.project_name
+  vpc_id       = module.vpc.vpc_id
 }
+module "alb" {
+  source = "../../modules/alb"
 
-resource "aws_autoscaling_group" "app" {
-  name                      = "${var.project_name}-asg"
-  min_size                  = 2
-  desired_capacity          = 2
-  max_size                  = 4
-  vpc_zone_identifier       = var.private_subnet_ids
-  target_group_arns         = [var.target_group_arn]
-  health_check_type         = "ELB"
-  health_check_grace_period = 300
+  project_name      = var.project_name
+  vpc_id            = module.vpc.vpc_id
+  public_subnet_ids = module.vpc.public_subnet_ids
+  alb_sg_id         = module.security.alb_sg_id
+}
+module "asg" {
+  source = "../../modules/asg"
 
-  launch_template {
-    id      = aws_launch_template.app.id
-    version = aws_launch_template.app.latest_version
-  }
+  project_name       = var.project_name
+  private_subnet_ids = module.vpc.private_subnet_ids
+  app_sg_id          = module.security.web_sg_id
+  target_group_arn   = module.alb.target_group_arn
+  db_host            = module.rds.db_address
+  db_name            = module.rds.db_name
+  db_secret_arn      = module.rds.db_secret_arn
+}
+module "rds" {
+  source = "../../modules/rds"
 
-  tag {
-    key                 = "Name"
-    value               = "${var.project_name}-app"
-    propagate_at_launch = true
-  }
+  project_name  = var.project_name
+  db_subnet_ids = module.vpc.db_subnet_ids
+  db_sg_id      = module.security.db_sg_id
 }
