@@ -28,6 +28,9 @@ module "asg" {
   private_subnet_ids = module.vpc.private_subnet_ids
   app_sg_id          = module.security.web_sg_id
   target_group_arn   = module.alb.target_group_arn
+  db_host            = module.rds.db_address
+  db_name            = module.rds.db_name
+  db_secret_arn      = module.rds.db_secret_arn
 }
 module "rds" {
   source = "../../modules/rds"
